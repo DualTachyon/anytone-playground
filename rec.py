@@ -20,6 +20,15 @@ from struct import unpack, pack
 from serial import Serial
 from sys import argv, exit
 
+REC_TYPES = {
+        0: 'RX ANA',
+        1: 'RX DMR',
+        2: 'TX ANA',
+        3: 'RX DMR',
+        4: 'Local 5?',
+        5: 'Local 6?',
+}
+
 def rec_play(s, args):
     if len(args) != 1:
         print('Recording index missing!')
@@ -72,17 +81,32 @@ def rec_list(s, args):
             break
 
         # The values from "32bit real index" and beyond are in little endian
-        # [ 0x56, 32bit index, 32bit real index, 32bit address, 32bit byte length, ??, ??, year, month, day, hour, minute, ??, ??, ??, ??, 32bit BCD DMR ID, ??, ??, ??, ??, 0x06 ]
+        # [ 0x56, 32bit index, 32bit real index, 32bit address, 32bit byte length, 16 bit duration, year, month, day, hour, minute, type, ??, ??, ??, 32bit BCD DMR ID, ??, ??, ??, ??, 0x06 ]
         # The "real" index is the one recorded in chronological order. So the very first recording would start at 0, whereas the protocol the 0 index is the last recording and goes in reverse chronological order
         tag = unpack('<I', ret[5:9])[0]
         length = unpack('<I', ret[13:17])[0]
-        dmr_id = unpack('>I', ret[29:33])[0]
-        print('Recording %d: %4d/%02d/%02d %02d:%02d From: %X, %d bytes' % (i, (ret[20] << 8) | ret[19], ret[21], ret[22], ret[23], ret[24], dmr_id, length))
+        duration = unpack('<H', ret[17:19])[0]
+        duration = '%dm%02d' % (duration // 60, duration % 60)
+        if ret[25] == 1 or ret[25] == 3:
+            dmr_id = '%X' % unpack('>I', ret[29:33])[0]
+        else:
+            dmr_id = 'N/A'
+        try:
+            rec_type = REC_TYPES[ret[25]]
+        except:
+            rec_type = '%02X' % ret[25]
+
+        print('Recording %d: %4d/%02d/%02d %02d:%02d, Duration: %s, Type: %s, From: %s' % (i, (ret[20] << 8) | ret[19], ret[21], ret[22], ret[23], ret[24], duration, rec_type, dmr_id))
+
+def reboot(s, args):
+    s.write(b'END')
+    ret = s.read(3)
 
 commands = {
         'play': rec_play,
         'stop': rec_stop,
         'list': rec_list,
+        'reboot': reboot,
 }
 
 if len(argv) < 3:
